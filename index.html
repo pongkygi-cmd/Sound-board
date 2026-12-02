@@ -55,6 +55,16 @@ header{display:flex;align-items:center;justify-content:space-between;margin:6px 
 .fab{position:fixed;right:max(22px,calc(50% - 258px));bottom:calc(26px + env(safe-area-inset-bottom));width:128px;height:128px;border-radius:50%;background:var(--blue);display:grid;place-items:center;font-size:56px;box-shadow:0 12px 30px rgba(59,130,246,.45);z-index:5}
 .fab{width:78px;height:78px;font-size:42px}
 .fab svg{stroke-width:2.4}
+#volw{position:fixed;left:max(18px,calc(50% - 262px));bottom:calc(26px + env(safe-area-inset-bottom));z-index:6;display:flex;flex-direction:column;align-items:center;gap:12px}
+#vbtn{width:64px;height:64px;border-radius:50%;background:#1f2a4a;border:1px solid var(--line);color:#cfe0ff;font-size:30px;display:grid;place-items:center;box-shadow:0 10px 26px rgba(0,0,0,.45)}
+#volw.open #vbtn{background:var(--blue);color:#fff}
+#vpanel{display:none;flex-direction:column;align-items:center;gap:12px;padding:16px 12px;border-radius:32px;background:rgba(15,22,48,.96);border:1px solid var(--line);box-shadow:0 14px 34px rgba(0,0,0,.5)}
+#volw.open #vpanel{display:flex}
+#vpct{font-weight:700;font-size:18px;color:#cfe0ff;min-width:44px;text-align:center}
+#vtrack{position:relative;width:64px;height:210px;touch-action:none;cursor:pointer;margin:6px 0}
+#vbar{position:absolute;left:23px;width:18px;top:0;bottom:0;border-radius:9px;background:#2a3b66;overflow:hidden}
+#vfill{position:absolute;left:0;right:0;bottom:0;background:var(--blue)}
+#vknob{position:absolute;left:50%;width:46px;height:30px;margin-left:-23px;border-radius:15px;background:#fff;transform:translateY(50%);box-shadow:0 3px 10px rgba(0,0,0,.4)}
 /* overlays */
 #ov{position:fixed;inset:0;background:rgba(0,0,0,.62);display:none;z-index:20;align-items:flex-end;justify-content:center}
 #ov.show{display:flex}
@@ -126,6 +136,7 @@ select.txt{appearance:none}
   <div id="grid"></div>
 </div>
 <button class="fab" id="fab" aria-label="Add sound"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>
+<div id="volw"><div id="vpanel"><div id="vpct">100</div><div id="vtrack"><div id="vbar"><div id="vfill"></div></div><div id="vknob"></div></div></div><button id="vbtn" aria-label="Master volume"></button></div>
 <div id="ov"></div>
 <div class="toast" id="toast"></div>
 <input type="file" id="fileIn" accept="audio/*,video/mp4,.mp3,.wav,.m4a,.ogg,.aac,.flac,.opus,.webm" multiple hidden>
@@ -222,8 +233,8 @@ const idbDel=id=>idb('readwrite',s=>s.delete(id));
 const idbAll=()=>idb('readonly',s=>s.getAll());
 if(navigator.storage&&navigator.storage.persist)navigator.storage.persist().catch(()=>{});
 /* ---------- audio engine ---------- */
-let ctx;const cache=new Map();const active=new Map();
-function ac(){if(!ctx){const C=window.AudioContext||window.webkitAudioContext;ctx=new C()}if(ctx.state!=='running')ctx.resume();return ctx}
+let ctx,master;const cache=new Map();const active=new Map();
+function ac(){if(!ctx){const C=window.AudioContext||window.webkitAudioContext;ctx=new C();master=ctx.createGain();master.gain.value=S.master==null?1:S.master;master.connect(ctx.destination)}if(ctx.state!=='running')ctx.resume();return ctx}
 const skey=s=>s.type+':'+(s.key||s.id);
 async function getBuf(s){const k=skey(s);if(cache.has(k))return cache.get(k);
  let buf;
@@ -241,9 +252,9 @@ async function togglePad(p){
 function startBuf(p,buf,onEnd){
  const c=ac();const{st,en,seg,real}=segInfo(p,buf.duration);const vol=p.vol??1;
  const src=c.createBufferSource();src.buffer=buf;src.playbackRate.value=p.speed||1;
- const g=c.createGain();src.connect(g);g.connect(c.destination);
+ const g=c.createGain();src.connect(g);g.connect(master);
  const t0=c.currentTime+0.02;
- if(p.fi){g.gain.setValueAtTime(0.0001,t0);g.gain.linearRampToValueAtTime(vol,t0+Math.min(1,real/2))}else g.gain.setValueAtTime(vol,t0);
+ if(p.fi){g.gain.setValueAtTime(0.0001,t0);g.gain.linearRampToValueAtTime(vol,t0+Math.min(1,real/2))}else{g.gain.setValueAtTime(0.0001,t0);g.gain.linearRampToValueAtTime(Math.max(vol,0.0001),t0+0.012)}
  if(p.loop){src.loop=true;src.loopStart=st;src.loopEnd=en;src.start(t0,st)}
  else{src.start(t0,st,seg);
   if(p.fo){const fd=Math.min(S.fade,real/2);g.gain.setValueAtTime(vol,t0+real-fd);g.gain.linearRampToValueAtTime(0.0001,t0+real)}}
@@ -253,15 +264,15 @@ function startBuf(p,buf,onEnd){
  render(true);tick();return rec}
 function stopRec(rec,fo){const c=ac();const now=c.currentTime;
  if(fo&&S.fade>0){rec.g.gain.cancelScheduledValues(now);rec.g.gain.setValueAtTime(Math.max(rec.g.gain.value,0.0001),now);rec.g.gain.linearRampToValueAtTime(0.0001,now+S.fade);try{rec.src.stop(now+S.fade+0.02)}catch(e){}}
- else{try{rec.src.stop()}catch(e){}}}
+ else{try{rec.g.gain.cancelScheduledValues(now);rec.g.gain.setValueAtTime(Math.max(rec.g.gain.value,0.0001),now);rec.g.gain.linearRampToValueAtTime(0.0001,now+0.04);rec.src.stop(now+0.05)}catch(e){try{rec.src.stop()}catch(x){}}}}
 function stopPad(id){const a=active.get(id);if(!a)return;
  if(a.pending){a.cancel=true;active.delete(id);render(true);return}
  const p=findPad(id);stopRec(a,p&&p.fo);
  if(p&&p.fo&&!a.loop||p&&p.fo){a.stopping=true}else{active.delete(id);render(true)}}
-function stopAll(){[...active.keys()].forEach(id=>{const a=active.get(id);if(a&&!a.pending){try{a.src.stop()}catch(e){}}active.delete(id)});render(true)}
+function stopAll(){[...active.keys()].forEach(id=>{const a=active.get(id);if(a&&!a.pending){stopRec(a,false)}active.delete(id)});render(true)}
 function findPad(id){for(const b of S.boards){const p=b.pads.find(x=>x.id===id);if(p)return p}}
 let raf=0;
-function tick(){if(raf)return;const f=()=>{raf=0;if(!active.size)return;const c=ctx.currentTime;
+function tick(){if(raf)return;const f=()=>{raf=0;if(!active.size||!ctx)return;const c=ctx.currentTime;
  active.forEach((a,id)=>{if(a.pending)return;const el=document.querySelector('.pad[data-id="'+id+'"] .prog');if(!el)return;let e=Math.max(0,c-a.t0);let r=a.loop?(e%a.real)/a.real:Math.min(1,e/a.real);el.style.width=(r*100)+'%'});
  raf=requestAnimationFrame(f)};raf=requestAnimationFrame(f)}
 /* ---------- synth library ---------- */
@@ -322,6 +333,7 @@ const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;',
 const fmt=s=>{s=Math.round(s);return Math.floor(s/60)+':'+String(s%60).padStart(2,'0')};
 function padDur(p){return p.dur?segInfo(p,p.dur).real:0}
 function render(light){
+ if(window.volUI){volUI();if(master)master.gain.value=S.master==null?1:S.master}
  document.documentElement.lang=lang();
  document.querySelectorAll('[data-i]').forEach(e=>e.textContent=t(e.dataset.i));
  $('#btnEdit').textContent=editMode?t('done'):t('edit');$('#btnEdit').classList.toggle('done',editMode);
@@ -496,6 +508,17 @@ $('#grid').onclick=e=>{
  if(e.target.closest('[data-rm]')){removePad(id);return}
  if(editMode){if(e.target.closest('.nm')||e.target.closest('.du')){promptName(t('renameSound'),p.name).then(n=>{if(n){p.name=n;save();render(true)}})}return}
  togglePad(p)};
+/* ---------- floating master volume ---------- */
+(function(){const vw=$('#volw'),vt=$('#vtrack'),vb=$('#vbtn');let mt=0,dragV=false;
+ const ico=v=>'<svg viewBox="0 0 24 24"><path d="M11 5L6 9H2v6h4l5 4z" style="fill:currentColor"/>'+(v<=0?'<path d="M16 9l6 6M22 9l-6 6"/>':v<.5?'<path d="M15.5 9a4 4 0 0 1 0 6"/>':'<path d="M15.5 8.5a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14"/>')+'</svg>';
+ const ui=()=>{const v=S.master==null?1:S.master;$('#vfill').style.height=(v*100)+'%';$('#vknob').style.bottom=(v*100)+'%';$('#vpct').textContent=Math.round(v*100);vb.innerHTML=ico(v)};
+ const set=v=>{v=Math.max(0,Math.min(1,v));S.master=v;if(master)master.gain.setTargetAtTime(v,ctx.currentTime,0.03);ui();clearTimeout(mt);mt=setTimeout(save,400)};
+ const mv=e=>{const r=vt.getBoundingClientRect();set(1-(e.clientY-r.top)/r.height)};
+ vt.onpointerdown=e=>{dragV=true;try{vt.setPointerCapture(e.pointerId)}catch(x){}mv(e)};
+ vt.onpointermove=e=>{if(dragV)mv(e)};vt.onpointerup=vt.onpointercancel=()=>{dragV=false};
+ vb.onclick=()=>vw.classList.toggle('open');
+ document.addEventListener('pointerdown',e=>{if(!vw.contains(e.target))vw.classList.remove('open')});
+ window.volUI=ui;ui()})();
 window.addEventListener('keydown',e=>{if(e.key==='Escape'&&ov.classList.contains('show'))closeSheet()});
 if('serviceWorker' in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('sw.js').catch(()=>{});
 render();
