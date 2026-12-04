@@ -7,6 +7,7 @@ A mobile-first, single-page soundboard that runs entirely in the browser. No bui
 - Multiple boards with colored pads; tap to play/stop, with per-pad fade-in, loop and fade-out
 - Built-in sound library (~45 synthesized sounds) with search, categories and favorites
 - Upload any number of audio files from your device (stored in your browser, no limit besides disk space)
+- Stereo options per sound: pan left/right and channel mode (stereo, mono, left only, right only, swap)
 - Floating master volume slider (bottom-left) with smooth ramps, no clicks when starting or stopping sounds
 - Rename pads (tap the name in Edit mode) and edit sounds: volume, speed, trim handles on a waveform, keep/remove a selection
 - Settings and sounds are saved locally in the browser (localStorage + IndexedDB)
